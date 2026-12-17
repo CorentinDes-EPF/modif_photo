@@ -1,0 +1,14 @@
+# environnement Python
+.venv/
+__pycache__/
+*.pyc
+
+# photos et résultats (personnels)
+output/
+test/
+*.jpg
+*.JPG
+*.jpeg
+*.png
+*.tif
+*.tiff

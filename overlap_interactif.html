@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Overlap multicolore — éditeur interactif</title>
+<style>
+  :root { --bg:#15161a; --panel:#1f2026; --line:#30323a; --txt:#e6e6ea; --dim:#9a9ca6; --acc:#e0457b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px system-ui, sans-serif; background:var(--bg); color:var(--txt); display:flex; height:100vh; }
+  aside { width:330px; flex:none; background:var(--panel); border-right:1px solid var(--line); padding:16px; overflow-y:auto; }
+  main { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; position:relative; }
+  h1 { font-size:16px; margin:0 0 12px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:18px 0 8px; border-top:1px solid var(--line); padding-top:12px; }
+  label.row { display:grid; grid-template-columns:1fr 64px; gap:2px 8px; margin:8px 0; align-items:center; }
+  label.row span { color:var(--dim); }
+  input.num { width:100%; text-align:right; font:inherit; font-variant-numeric:tabular-nums; color:var(--txt);
+    background:transparent; border:1px solid transparent; border-radius:4px; padding:1px 4px; -moz-appearance:textfield; appearance:textfield; }
+  input.num::-webkit-inner-spin-button, input.num::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+  input.num:hover { border-color:var(--line); cursor:text; }
+  input.num:focus { border-color:var(--acc); background:#111216; outline:none; }
+  label.row input[type=range] { grid-column:1 / -1; width:100%; accent-color:var(--acc); }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; }
+  button, select, .file { background:#2b2d35; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:7px 10px; font:inherit; cursor:pointer; }
+  button:hover, .file:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .file input { display:none; }
+  select { width:100%; }
+  canvas { max-width:100%; max-height:100%; image-rendering:auto; }
+  #hint { color:var(--dim); text-align:center; line-height:1.6; }
+  #status { color:var(--dim); font-size:12px; margin-top:8px; min-height:1em; }
+  code { display:block; background:#111216; border:1px solid var(--line); padding:8px; border-radius:6px; font-size:11px; white-space:pre-wrap; word-break:break-all; color:#c9c9d1; }
+  .hide { display:none !important; }
+  #compare { position:absolute; top:12px; right:12px; }
+  .win { position:fixed; top:20px; right:20px; width:370px; max-height:calc(100vh - 40px); display:flex; flex-direction:column;
+    background:var(--panel); border:1px solid var(--line); border-radius:10px; box-shadow:0 12px 40px rgba(0,0,0,.55); z-index:10; }
+  .winbar { display:flex; justify-content:space-between; align-items:center; padding:8px 8px 8px 14px; cursor:move;
+    border-bottom:1px solid var(--line); user-select:none; }
+  .winbar button { padding:3px 9px; }
+  .winbody { padding:4px 14px 14px; overflow-y:auto; }
+  #bView { display:block; margin:8px auto; width:auto; height:auto; max-width:100%; max-height:260px; background:#111216;
+    border-radius:6px; cursor:crosshair; touch-action:none; }
+  .small { color:var(--dim); font-size:12px; margin:4px 0; }
+  label.check { display:flex; gap:8px; align-items:center; margin:10px 0; cursor:pointer; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Overlap multicolore</h1>
+  <div class="btns">
+    <label class="file">Ouvrir une photo…<input id="file" type="file" accept="image/*"></label>
+  </div>
+  <div id="status">Ou glisse-dépose une image dans la zone de droite.</div>
+
+  <h2>Mode</h2>
+  <select id="mode">
+    <option value="wrap">wrap — débordement par canal</option>
+    <option value="rainbow">rainbow — teinte selon la luminosité</option>
+  </select>
+
+  <h2>Zone affectée (luminosité)</h2>
+  <label class="row"><span>Min</span><output></output><input id="min" type="range" min="0" max="255" value="0"></label>
+  <label class="row"><span>Max</span><output></output><input id="max" type="range" min="0" max="255" value="255"></label>
+  <label class="row"><span>Adoucissement (feather)</span><output></output><input id="feather" type="range" min="0" max="80" value="15"></label>
+  <label class="row"><span>Flou du masque (px)</span><output></output><input id="blur" type="range" min="0" max="60" value="0"></label>
+  <label class="row"><span>Intensité</span><output></output><input id="strength" type="range" min="0" max="1" step="0.01" value="1"></label>
+  <div class="btns"><button id="showMask">Voir le masque</button></div>
+
+  <div id="wrapCtl">
+    <h2>Gains (nombre de bandes)</h2>
+    <label class="row"><span>Rouge</span><output></output><input id="gR" type="range" min="0" max="12" step="0.1" value="2"></label>
+    <label class="row"><span>Vert</span><output></output><input id="gG" type="range" min="0" max="12" step="0.1" value="3"></label>
+    <label class="row"><span>Bleu</span><output></output><input id="gB" type="range" min="0" max="12" step="0.1" value="4"></label>
+    <h2>Décalages (couleurs)</h2>
+    <label class="row"><span>Rouge</span><output></output><input id="oR" type="range" min="0" max="255" value="0"></label>
+    <label class="row"><span>Vert</span><output></output><input id="oG" type="range" min="0" max="255" value="85"></label>
+    <label class="row"><span>Bleu</span><output></output><input id="oB" type="range" min="0" max="255" value="170"></label>
+  </div>
+
+  <div id="rainbowCtl" class="hide">
+    <h2>Arc-en-ciel</h2>
+    <label class="row"><span>Cycles</span><output></output><input id="cycles" type="range" min="0.5" max="15" step="0.1" value="3"></label>
+    <label class="row"><span>Phase</span><output></output><input id="phase" type="range" min="0" max="1" step="0.01" value="0"></label>
+  </div>
+
+  <h2>Intensité des couleurs</h2>
+  <p style="color:var(--dim);font-size:12px;margin:0 0 4px">Multiplicateur : ×0 = couleur supprimée · ×1 = normal · ×2 = doublée</p>
+  <label class="row"><span>Rouge ×</span><output></output><input id="cR" type="range" min="0" max="4" step="0.05" value="1"></label>
+  <label class="row"><span>Vert ×</span><output></output><input id="cG" type="range" min="0" max="4" step="0.05" value="1"></label>
+  <label class="row"><span>Bleu ×</span><output></output><input id="cB" type="range" min="0" max="4" step="0.05" value="1"></label>
+  <div class="btns"><button id="colorReset">Remettre les couleurs à ×1</button></div>
+
+  <h2>Luminosité, contraste et saturation</h2>
+  <label class="row"><span>Luminosité</span><output></output><input id="bBright" type="range" min="-100" max="100" step="1" value="0"></label>
+  <label class="row"><span>Contraste</span><output></output><input id="bContrast" type="range" min="-100" max="100" step="1" value="0"></label>
+  <label class="row"><span>Saturation (−100 = noir et blanc)</span><output></output><input id="bSat" type="range" min="-100" max="100" step="1" value="0"></label>
+  <div class="btns"><button id="bcReset">Remettre à 0</button></div>
+
+  <h2>Contours noirs</h2>
+  <label class="check"><input type="checkbox" id="eOn"> Tracer un trait aux zones de contraste</label>
+  <label class="row"><span>Seuil de contraste (bas = plus de traits)</span><output></output><input id="eThr" type="range" min="1" max="80" step="0.5" value="12"></label>
+  <label class="row"><span>Lissage (ignore les petits détails)</span><output></output><input id="eSmooth" type="range" min="0" max="8" step="0.1" value="1.5"></label>
+  <label class="row"><span>Épaisseur du trait</span><output></output><input id="eThick" type="range" min="0" max="20" step="1" value="2"></label>
+  <label class="row"><span>Douceur du trait</span><output></output><input id="eSoft" type="range" min="0" max="40" step="0.5" value="6"></label>
+  <label class="row"><span>Opacité du trait</span><output></output><input id="eOp" type="range" min="0" max="1" step="0.01" value="1"></label>
+  <label class="check">Couleur du trait <input type="color" id="eColor" value="#000000"></label>
+  <select id="eSrc">
+    <option value="orig">Détecter sur la photo d'origine</option>
+    <option value="result">Détecter sur le résultat avec l'effet</option>
+  </select>
+  <div class="btns" style="margin-top:8px"><button id="eView">Voir les traits seuls</button></div>
+
+  <h2>Image</h2>
+  <div class="btns">
+    <button id="rotL">↺ 90°</button>
+    <button id="rotR">↻ 90°</button>
+    <button id="random">Aléatoire</button>
+    <button id="reset">Réinitialiser</button>
+  </div>
+
+  <h2>Recadrage</h2>
+  <label style="color:var(--dim);font-size:12px">Format</label>
+  <select id="ratio" style="margin:4px 0 8px">
+    <option value="free">Libre</option>
+    <option value="orig">Original</option>
+    <option value="1">1:1 (carré)</option>
+    <option value="1.3333">4:3</option>
+    <option value="0.75">3:4 (portrait)</option>
+    <option value="1.5">3:2</option>
+    <option value="0.6667">2:3 (portrait)</option>
+    <option value="1.7778">16:9</option>
+    <option value="0.5625">9:16 (portrait)</option>
+  </select>
+  <div class="btns">
+    <button id="cropBtn">Recadrer…</button>
+    <button id="cropOk" class="primary hide">Valider</button>
+    <button id="cropCancel" class="hide">Annuler</button>
+    <button id="cropClear">Supprimer le recadrage</button>
+  </div>
+  <div id="cropInfo" style="color:var(--dim);font-size:12px;margin-top:6px"></div>
+
+  <h2>Fusion d'images</h2>
+  <div class="btns"><button id="mergeOpen">Fenêtre de fusion…</button></div>
+  <div id="layerInfo" class="small"></div>
+
+  <h2>Export</h2>
+  <div class="btns"><button id="save" class="primary">Enregistrer en pleine résolution</button></div>
+  <p style="color:var(--dim);font-size:12px;margin:10px 0 4px">Commande équivalente pour overlap.py (sans la rotation) :</p>
+  <code id="cmd"></code>
+</aside>
+
+<main id="drop">
+  <div id="hint">Ouvre une photo (bouton à gauche)<br>ou glisse-la ici.</div>
+  <canvas id="view" class="hide"></canvas>
+  <button id="compare" class="hide" title="Maintenir pour voir l'original">Maintenir : original</button>
+</main>
+
+<div id="mergeWin" class="win hide">
+  <div class="winbar" id="mergeBar"><b>Fusion d'images</b><button id="mergeClose" title="Fermer (le calque reste appliqué)">✕</button></div>
+  <div class="winbody">
+    <p class="small">L'image ajoutée est posée comme un calque par-dessus la photo principale.</p>
+    <div class="btns">
+      <label class="file">Ouvrir l'image à ajouter…<input id="fileB" type="file" accept="image/*"></label>
+      <button id="useSelf" title="Pour découper un morceau de la photo et le recoller ailleurs">Prendre la photo principale</button>
+    </div>
+    <div id="bName" class="small"></div>
+
+    <h2>Partie de l'image à utiliser</h2>
+    <select id="cutMode">
+      <option value="full">Image entière (superposition)</option>
+      <option value="rect">Découpe rectangulaire</option>
+      <option value="lasso">Découpe à main levée (lasso)</option>
+    </select>
+    <canvas id="bView" class="hide"></canvas>
+    <p id="cutHint" class="small"></p>
+
+    <h2>Mélange</h2>
+    <label style="color:var(--dim);font-size:12px">Mode de fusion</label>
+    <select id="lblend" style="margin-top:4px">
+      <option value="source-over">Normal</option>
+      <option value="multiply">Produit (assombrit)</option>
+      <option value="screen">Superposition claire / écran (éclaircit)</option>
+      <option value="overlay">Incrustation (overlay)</option>
+      <option value="soft-light">Lumière douce</option>
+      <option value="hard-light">Lumière crue</option>
+      <option value="lighter">Addition</option>
+      <option value="difference">Différence</option>
+      <option value="exclusion">Exclusion</option>
+      <option value="darken">Obscurcir (garde le plus sombre)</option>
+      <option value="lighten">Éclaircir (garde le plus clair)</option>
+      <option value="color-dodge">Densité couleur −</option>
+      <option value="color-burn">Densité couleur +</option>
+      <option value="hue">Teinte</option>
+      <option value="saturation">Saturation</option>
+      <option value="color">Couleur</option>
+      <option value="luminosity">Luminosité</option>
+    </select>
+    <label class="row"><span>Opacité (mix)</span><output></output><input id="lop" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+    <label class="row"><span>Bords adoucis (%)</span><output></output><input id="lfeather" type="range" min="0" max="25" step="0.5" value="0"></label>
+    <label class="check"><input type="checkbox" id="lfx"> Appliquer aussi l'effet multicolore au calque</label>
+
+    <h2>Position</h2>
+    <label class="row"><span>Horizontal (%)</span><output></output><input id="lx" type="range" min="-50" max="150" step="0.1" value="50"></label>
+    <label class="row"><span>Vertical (%)</span><output></output><input id="ly" type="range" min="-50" max="150" step="0.1" value="50"></label>
+    <label class="row"><span>Taille (% de la largeur)</span><output></output><input id="lscale" type="range" min="2" max="400" step="0.5" value="100"></label>
+    <label class="row"><span>Rotation (°)</span><output></output><input id="lrot" type="range" min="-180" max="180" step="0.5" value="0"></label>
+    <div class="btns">
+      <button id="lcover">Couvrir toute l'image</button>
+      <button id="lcenter">Centrer</button>
+    </div>
+    <p class="small">Astuce : glisse le calque directement sur l'image principale, et change sa taille avec la molette.</p>
+
+    <h2></h2>
+    <div class="btns"><button id="layerRemove">Supprimer le calque</button></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PREVIEW_MAX = 1400;          // côté max de l'aperçu (rapidité)
+const DEFAULTS = {};
+const ids = ["min","max","feather","blur","strength","gR","gG","gB","oR","oG","oB","cycles","phase","cR","cG","cB",
+             "eThr","eSmooth","eThick","eSoft","eOp","bBright","bContrast","bSat"];
+const mergeIds = ["lop","lfeather","lx","ly","lscale","lrot"];   // curseurs de la fenêtre de fusion
+
+let srcImage = null, fileName = "photo", fileExt = ".JPG";
+let crop = null;                   // recadrage {x,y,w,h} en fractions de l'image tournée
+let cropMode = false;              // true pendant qu'on dessine le cadre
+let fullPreview = null;            // aperçu non recadré, utilisé en mode recadrage
+let draft = null, drag = null;     // cadre en cours (pixels de l'aperçu) et geste en cours
+let rotation = 0;                  // 0, 90, 180, 270
+let previewData = null;            // ImageData original (aperçu, après rotation)
+let showMask = false, showOriginal = false;
+// Fusion : image ajoutée (calque) et zone découpée, en fractions 0..1 de cette image
+let bImg = null, bVersion = 0;
+let cut = { mode: "full", rect: null, pts: null };
+let mergeVisible = false;          // fenêtre de fusion ouverte (affiche le contour du calque)
+let layerCache = { key: null, canvas: null };
+
+// ---- contrôles -------------------------------------------------------------
+// Firefox restaure les valeurs des curseurs au rechargement (F5) : on repart
+// toujours des valeurs par défaut écrites dans le HTML.
+for (const el of document.querySelectorAll("input, select")) {
+  el.setAttribute("autocomplete", "off");
+  if (el.type === "range" || el.type === "color") el.value = el.defaultValue;
+  if (el.type === "checkbox") el.checked = el.defaultChecked;
+  if (el.tagName === "SELECT") el.selectedIndex = Math.max(0, [...el.options].findIndex(o => o.defaultSelected));
+}
+for (const id of [...ids, ...mergeIds]) {
+  const el = $(id); DEFAULTS[id] = el.value;
+  // La valeur affichée est une case éditable : on clique dessus et on tape un nombre.
+  const num = document.createElement("input");
+  num.type = "number"; num.className = "num"; num.autocomplete = "off";
+  num.min = el.min; num.max = el.max; num.step = el.step || 1;
+  num.title = `Valeur entre ${el.min} et ${el.max}`;
+  el.parentElement.querySelector("output").replaceWith(num);
+  const sync = () => { num.value = el.value; };
+  sync();
+  el.addEventListener("input", () => { sync(); schedule(); });
+  // Applique la saisie : bornée à la plage du curseur
+  const apply = final => {
+    const v = parseFloat(num.value.replace(",", "."));
+    if (!Number.isFinite(v)) { if (final) sync(); return; }
+    const c = Math.min(parseFloat(el.max), Math.max(parseFloat(el.min), v));
+    if (!final && c !== v) return;          // hors plage pendant la frappe : on attend
+    el.value = c;                           // le curseur arrondit à son pas
+    if (final) num.value = el.value;        // on affiche la valeur réellement utilisée
+    schedule();
+  };
+  num.addEventListener("input", () => apply(false));
+  num.addEventListener("change", () => apply(true));
+  num.addEventListener("focus", () => num.select());
+  num.addEventListener("keydown", e => {
+    if (e.key === "Enter") num.blur();
+    if (e.key === "Escape") { sync(); num.blur(); }
+  });
+}
+DEFAULTS.mode = "wrap";
+$("mode").addEventListener("change", () => {
+  const w = $("mode").value === "wrap";
+  $("wrapCtl").classList.toggle("hide", !w);
+  $("rainbowCtl").classList.toggle("hide", w);
+  schedule();
+});
+$("showMask").onclick = () => { showMask = !showMask; $("showMask").textContent = showMask ? "Voir le résultat" : "Voir le masque"; schedule(); };
+$("rotL").onclick = () => rotate(-1);
+$("rotR").onclick = () => rotate(1);
+// Tourne l'image et le recadrage avec elle (dir = 1 : sens horaire)
+function rotate(dir) {
+  rotation = (rotation + (dir > 0 ? 90 : 270)) % 360;
+  const turn = r => r && (dir > 0
+    ? { x: 1 - (r.y + r.h), y: r.x, w: r.h, h: r.w }
+    : { x: r.y, y: 1 - (r.x + r.w), w: r.h, h: r.w });
+  crop = turn(crop);
+  if (cropMode) { const d = turn(normDraft()); enterCrop(d); } else buildPreview();
+}
+$("reset").onclick = () => {
+  for (const id of ids) { $(id).value = DEFAULTS[id]; $(id).dispatchEvent(new Event("input")); }
+  $("mode").value = "wrap"; $("mode").dispatchEvent(new Event("change"));
+  $("eOn").checked = false; $("eColor").value = "#000000"; $("eSrc").value = "orig"; schedule();
+};
+for (const id of ["eOn", "eSrc"]) $(id).addEventListener("change", () => schedule());
+$("eColor").addEventListener("input", () => schedule());
+let edgeView = false;
+$("eView").onclick = () => {
+  edgeView = !edgeView;
+  $("eView").textContent = edgeView ? "Voir le résultat" : "Voir les traits seuls";
+  if (edgeView && !$("eOn").checked) $("eOn").checked = true;
+  schedule();
+};
+$("colorReset").onclick = () => {
+  for (const id of ["cR", "cG", "cB"]) { $(id).value = 1; $(id).dispatchEvent(new Event("input")); }
+};
+$("random").onclick = () => {
+  const r = (a, b, s = 1) => Math.round((a + Math.random() * (b - a)) / s) * s;
+  const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event("input")); };
+  if ($("mode").value === "wrap") {
+    set("gR", r(1, 8, .1)); set("gG", r(1, 8, .1)); set("gB", r(1, 8, .1));
+    set("oR", r(0, 255)); set("oG", r(0, 255)); set("oB", r(0, 255));
+  } else { set("cycles", r(1, 10, .1)); set("phase", r(0, 1, .01)); }
+};
+const cmp = $("compare");
+const on = () => { showOriginal = true; render(); }, off = () => { showOriginal = false; render(); };
+cmp.addEventListener("mousedown", on); cmp.addEventListener("mouseup", off); cmp.addEventListener("mouseleave", off);
+cmp.addEventListener("touchstart", on); cmp.addEventListener("touchend", off);
+
+// ---- chargement ------------------------------------------------------------
+$("file").addEventListener("change", e => e.target.files[0] && load(e.target.files[0]));
+const drop = $("drop");
+drop.addEventListener("dragover", e => e.preventDefault());
+drop.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; f && load(f); });
+
+function load(file) {
+  fileName = file.name.replace(/\.[^.]+$/, "");
+  fileExt = (file.name.match(/\.[^.]+$/) || [".JPG"])[0];
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    srcImage = img; rotation = 0; crop = null;
+    if (cropMode) exitCrop();
+    $("hint").classList.add("hide"); $("view").classList.remove("hide"); cmp.classList.remove("hide");
+    $("status").textContent = `${file.name} — ${img.naturalWidth}×${img.naturalHeight}`;
+    buildPreview();
+  };
+  img.src = url;
+}
+
+// Dessine l'image tournée puis recadrée (`cropN` en fractions 0..1 de l'image
+// tournée) dans un canvas dont le plus grand côté vaut au plus `maxSide`.
+function drawRotated(maxSide, cropN) {
+  const w0 = srcImage.naturalWidth, h0 = srcImage.naturalHeight;
+  const swap = rotation % 180 !== 0;
+  const W = swap ? h0 : w0, H = swap ? w0 : h0;
+  const c0 = cropN || { x: 0, y: 0, w: 1, h: 1 };
+  const cx = c0.x * W, cy = c0.y * H, cw = c0.w * W, ch = c0.h * H;
+  const scale = Math.min(1, maxSide / Math.max(cw, ch));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(cw * scale)); c.height = Math.max(1, Math.round(ch * scale));
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -cy);
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(rotation * Math.PI / 180);
+  ctx.drawImage(srcImage, -w0 / 2, -h0 / 2, w0, h0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);   // remet le repère à zéro : sinon tout ce qu'on dessine ensuite est décalé
+  return { canvas: c, scale, W, H };
+}
+
+let previewScale = 1, previewVersion = 0;
+function buildPreview() {
+  if (!srcImage) return;
+  const { canvas, scale } = drawRotated(PREVIEW_MAX, crop);
+  previewScale = scale; previewVersion++;
+  previewData = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  $("view").width = canvas.width; $("view").height = canvas.height;
+  schedule();
+}
+
+// ---- effet (même calcul que overlap.py) -------------------------------------
+function params() {
+  const v = id => parseFloat($(id).value);
+  return {
+    mode: $("mode").value, min: v("min"), max: v("max"), feather: v("feather"),
+    blur: v("blur"), strength: v("strength"),
+    gains: [v("gR"), v("gG"), v("gB")], offsets: [v("oR"), v("oG"), v("oB")],
+    cycles: v("cycles"), phase: v("phase"),
+    color: [v("cR"), v("cG"), v("cB")],
+  };
+}
+
+function applyEffect(src, w, h, p, blurPx, maskOnly) {
+  const n = w * h, s = src.data;
+  const lum = new Float32Array(n), mask = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const L = 0.299 * s[j] + 0.587 * s[j + 1] + 0.114 * s[j + 2];
+    lum[i] = L;
+    let m;
+    if (p.feather <= 0) m = (L >= p.min && L <= p.max) ? 1 : 0;
+    else {
+      const lo = Math.min(1, Math.max(0, (L - (p.min - p.feather)) / p.feather));
+      const hi = Math.min(1, Math.max(0, ((p.max + p.feather) - L) / p.feather));
+      m = Math.min(lo, hi);
+    }
+    mask[i] = m;
+  }
+  if (blurPx > 0.3) blurMask(mask, w, h, blurPx);
+
+  const out = new ImageData(w, h), o = out.data;
+  const [gr, gg, gb] = p.gains, [or, og, ob] = p.offsets;
+  const [kr, kg, kb] = p.color;   // multiplicateur par canal (1 = inchangé)
+  const mod = x => x - 256 * Math.floor(x / 256);
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const m = mask[i] * p.strength;
+    if (maskOnly) { const g = mask[i] * 255; o[j] = o[j + 1] = o[j + 2] = g; o[j + 3] = 255; continue; }
+    const r = s[j], g = s[j + 1], b = s[j + 2];
+    let fr, fg, fb;
+    if (p.mode === "wrap") {
+      fr = mod(r * gr + or); fg = mod(g * gg + og); fb = mod(b * gb + ob);
+    } else {
+      const L = lum[i];
+      const hue = ((L / 255) * p.cycles + p.phase) % 1;
+      const v = Math.min(1, Math.max(0.35, L / 255));
+      const h6 = hue * 6;
+      const f = k0 => { const k = (k0 + h6) % 6; return (v - v * Math.min(1, Math.max(0, Math.min(k, 4 - k)))) * 255; };
+      fr = f(5); fg = f(3); fb = f(1);
+    }
+    // multiplicateur de couleur (le tableau Uint8Clamped borne à 255)
+    o[j] = (r * (1 - m) + fr * m) * kr;
+    o[j + 1] = (g * (1 - m) + fg * m) * kg;
+    o[j + 2] = (b * (1 - m) + fb * m) * kb;
+    o[j + 3] = 255;
+  }
+  return out;
+}
+
+// ---- contours (détection des zones de contraste) ------------------------------
+function edgeParams() {
+  const v = id => parseFloat($(id).value), hex = $("eColor").value;
+  return {
+    on: $("eOn").checked, thr: v("eThr"), smooth: v("eSmooth"), thick: v("eThick"), soft: v("eSoft"), op: v("eOp"),
+    color: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), src: $("eSrc").value,
+  };
+}
+// Renvoie l'opacité du trait (0..1) pour chaque pixel : gradient de luminosité
+// (filtre de Sobel) après lissage, seuillé avec une rampe douce, puis épaissi.
+function computeEdges(src, w, h, e) {
+  const n = w * h, s = src.data, L = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) L[i] = 0.299 * s[j] + 0.587 * s[j + 1] + 0.114 * s[j + 2];
+  if (e.smooth > 0.3) blurMask(L, w, h, e.smooth);
+  let a = new Float32Array(n);
+  const lo = e.thr - e.soft / 2, span = Math.max(e.soft, 1e-3);
+  for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+    const gx = (L[i - w + 1] + 2 * L[i + 1] + L[i + w + 1]) - (L[i - w - 1] + 2 * L[i - 1] + L[i + w - 1]);
+    const gy = (L[i + w - 1] + 2 * L[i + w] + L[i + w + 1]) - (L[i - w - 1] + 2 * L[i - w] + L[i - w + 1]);
+    const g = Math.sqrt(gx * gx + gy * gy) / 4;          // ≈ écart de luminosité d'un bord net
+    a[i] = e.soft > 0 ? Math.min(1, Math.max(0, (g - lo) / span)) : (g >= e.thr ? 1 : 0);
+  }
+  const r = Math.floor(e.thick / 2);
+  if (r > 0) a = dilate(a, w, h, r);
+  return a;
+}
+// Épaississement : maximum sur un voisinage carré de rayon r (séparable)
+function dilate(a, w, h, r) {
+  const t = new Float32Array(a.length), o = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let m = 0; const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      for (let k = x0; k <= x1; k++) if (a[row + k] > m) m = a[row + k];
+      t[row + x] = m;
+    }
+  }
+  for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) {
+    let m = 0; const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let k = y0; k <= y1; k++) if (t[k * w + x] > m) m = t[k * w + x];
+    o[y * w + x] = m;
+  }
+  return o;
+}
+// Pose les traits sur l'image (ou sur fond blanc si `alone`)
+function applyEdges(img, a, e, alone) {
+  const out = new ImageData(img.width, img.height), o = out.data, s = img.data, [cr, cg, cb] = e.color;
+  for (let i = 0, j = 0; i < a.length; i++, j += 4) {
+    const k = a[i] * e.op;
+    o[j] = (alone ? 255 : s[j]) * (1 - k) + cr * k;
+    o[j + 1] = (alone ? 255 : s[j + 1]) * (1 - k) + cg * k;
+    o[j + 2] = (alone ? 255 : s[j + 2]) * (1 - k) + cb * k;
+    o[j + 3] = 255;
+  }
+  return out;
+}
+// Masque des contours à la résolution de l'aperçu (mis en cache) : l'export
+// réutilise ce même masque agrandi, pour obtenir exactement ce qu'on voit.
+let edgeCache = { key: null, mask: null };
+function previewEdges(p, e) {
+  const key = previewVersion + JSON.stringify(e) + (e.src === "result" ? JSON.stringify(p) : "");
+  if (edgeCache.key !== key) {
+    const src = e.src === "result"
+      ? applyEffect(previewData, previewData.width, previewData.height, p, p.blur * previewScale, false)
+      : previewData;
+    edgeCache = { key, mask: computeEdges(src, previewData.width, previewData.height, e) };
+  }
+  return edgeCache.mask;
+}
+
+// Flou gaussien approché (3 passes de flou-boîte) sur le masque
+function blurMask(a, w, h, sigma) {
+  const r = Math.max(1, Math.round(Math.sqrt(12 * sigma * sigma / 3 + 1) / 2));
+  const tmp = new Float32Array(a.length);
+  for (let pass = 0; pass < 3; pass++) { boxH(a, tmp, w, h, r); boxV(tmp, a, w, h, r); }
+}
+function boxH(src, dst, w, h, r) {
+  const k = 1 / (2 * r + 1);
+  for (let y = 0; y < h; y++) {
+    const row = y * w; let acc = 0;
+    for (let x = -r; x <= r; x++) acc += src[row + Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0; x < w; x++) {
+      dst[row + x] = acc * k;
+      acc += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)];
+    }
+  }
+}
+function boxV(src, dst, w, h, r) {
+  const k = 1 / (2 * r + 1);
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += src[Math.min(h - 1, Math.max(0, y)) * w + x];
+    for (let y = 0; y < h; y++) {
+      dst[y * w + x] = acc * k;
+      acc += src[Math.min(h - 1, y + r + 1) * w + x] - src[Math.max(0, y - r) * w + x];
+    }
+  }
+}
+
+// ---- rendu -----------------------------------------------------------------
+let pending = false;
+function schedule() {
+  updateCmd();
+  if (pending) return; pending = true;
+  requestAnimationFrame(() => { pending = false; render(); });
+}
+function render() {
+  const ctx = $("view").getContext("2d");
+  if (cropMode) { ctx.putImageData(fullPreview, 0, 0); drawCropOverlay(ctx); return; }
+  if (!previewData) return;
+  if (showOriginal) { ctx.putImageData(previewData, 0, 0); return; }
+  const p = params();
+  // L'effet n'est recalculé que si ses réglages changent (pas quand on bouge le calque)
+  const key = previewVersion + JSON.stringify(p) + showMask;
+  if (aCache.key !== key)
+    aCache = { key, data: applyEffect(previewData, previewData.width, previewData.height, p, p.blur * previewScale, showMask) };
+  const e = edgeParams();
+  if (e.on && !showMask) {
+    const ekey = aCache.key + JSON.stringify(e) + edgeView;
+    if (edgeOut.key !== ekey) edgeOut = { key: ekey, data: applyEdges(aCache.data, previewEdges(p, e), e, edgeView) };
+    ctx.putImageData(edgeOut.data, 0, 0);
+    if (edgeView) return;
+  } else ctx.putImageData(aCache.data, 0, 0);
+  if (showMask) return;
+  if (layerActive()) {
+    const lkey = layerKey(p);
+    if (layerCache.key !== lkey) layerCache = { key: lkey, canvas: buildLayer(PREVIEW_MAX, p) };
+    composeLayer(ctx, view.width, view.height, layerCache.canvas, mergeVisible);
+  }
+  applyBCToCanvas(ctx, view.width, view.height);
+}
+
+// ---- luminosité / contraste (réglage final, sur toute l'image) ----------------
+// Contraste : écart au gris moyen (128) multiplié par 1 + C/100, puis luminosité ajoutée.
+function bcTable() {
+  const b = parseFloat($("bBright").value), c = parseFloat($("bContrast").value);
+  if (!b && !c) return null;
+  const off = b * 1.28, f = 1 + c / 100;   // ±100 : ±128 ; contraste +100 = écart doublé, -100 = gris
+  const lut = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) lut[v] = Math.round(f * (v - 128) + 128 + off);
+  return lut;
+}
+// Saturation d'abord (écart au gris de même luminosité × (1 + S/100)),
+// puis luminosité et contraste par la table.
+function applyBCToCanvas(ctx, W, H) {
+  const lut = bcTable(), k = 1 + parseFloat($("bSat").value) / 100;
+  if (!lut && k === 1) return;
+  const img = ctx.getImageData(0, 0, W, H), d = img.data;
+  if (k !== 1) for (let j = 0; j < d.length; j += 4) {
+    const g = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+    d[j] = g + (d[j] - g) * k; d[j + 1] = g + (d[j + 1] - g) * k; d[j + 2] = g + (d[j + 2] - g) * k;
+  }
+  if (lut) for (let j = 0; j < d.length; j += 4) { d[j] = lut[d[j]]; d[j + 1] = lut[d[j + 1]]; d[j + 2] = lut[d[j + 2]]; }
+  ctx.putImageData(img, 0, 0);
+}
+$("bcReset").onclick = () => { setSlider("bBright", 0); setSlider("bContrast", 0); setSlider("bSat", 0); };
+let aCache = { key: null, data: null }, edgeOut = { key: null, data: null };
+
+function updateCmd() {
+  const p = params();
+  let c = `.venv/bin/python overlap.py ~/Pictures/Photo_17_12_2026/${fileName}${fileExt}`;
+  if (rotation) c += ` --rotate ${rotation}`;
+  if (crop) c += ` --crop ${[crop.x, crop.y, crop.w, crop.h].map(v => +v.toFixed(4)).join(" ")}`;
+  c += ` --mode ${p.mode} --min ${p.min} --max ${p.max} --feather ${p.feather} --blur ${p.blur} --strength ${p.strength}`;
+  c += p.mode === "wrap" ? ` --gains ${p.gains.join(" ")} --offsets ${p.offsets.join(" ")}` : ` --cycles ${p.cycles} --phase ${p.phase}`;
+  if (p.color.some(v => v !== 1)) c += ` --color ${p.color.join(" ")}`;
+  const e = edgeParams();
+  const bb = $("bBright").value, bc = $("bContrast").value;
+  if (+bb) c += ` --brightness ${bb}`;
+  if (+bc) c += ` --contrast ${bc}`;
+  if (+$("bSat").value) c += ` --saturation ${$("bSat").value}`;
+  if (e.on) c += ` --edges --edge-threshold ${e.thr} --edge-smooth ${e.smooth} --edge-width ${e.thick} --edge-softness ${e.soft}`
+    + ` --edge-opacity ${e.op} --edge-color ${e.color.join(" ")} --edge-source ${e.src}`;
+  if (typeof layerActive === "function" && layerActive()) c += "\n# La fusion d'images n'est pas reprise par overlap.py : utilise « Enregistrer ».";
+  $("cmd").textContent = c;
+}
+
+$("save").onclick = () => {
+  if (!srcImage) return;
+  if (cropMode) { $("status").textContent = "Valide ou annule d'abord le recadrage."; return; }
+  $("status").textContent = "Calcul en pleine résolution…";
+  setTimeout(() => {
+    const p = params(), merged = layerActive();
+    const canvas = renderFull();
+    canvas.toBlob(b => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(b);
+      a.download = `${fileName}_${p.mode}${merged ? "_fusion" : ""}.jpg`;
+      a.click();
+      $("status").textContent = `Enregistré : ${a.download} (${canvas.width}×${canvas.height})`;
+    }, "image/jpeg", 0.95);
+  }, 30);
+};
+// Image finale en pleine résolution, exactement comme l'aperçu :
+// effet + couleurs, traits, calque de fusion, puis luminosité/contraste/saturation.
+function renderFull() {
+  const { canvas } = drawRotated(Infinity, crop);
+  const ctx = canvas.getContext("2d");
+  const p = params();
+  let res = applyEffect(ctx.getImageData(0, 0, canvas.width, canvas.height), canvas.width, canvas.height, p, p.blur, false);
+  const e = edgeParams();
+  if (e.on) res = applyEdges(res, upscaleMask(previewEdges(p, e), previewData.width, previewData.height, canvas.width, canvas.height), e, false);
+  ctx.putImageData(res, 0, 0);
+  if (layerActive()) composeLayer(ctx, canvas.width, canvas.height, buildLayer(Infinity, p), false);
+  applyBCToCanvas(ctx, canvas.width, canvas.height);
+  return canvas;
+}
+// Agrandit le masque des contours de l'aperçu à la pleine résolution, en
+// resserrant un peu la transition pour que le trait reste net.
+function upscaleMask(a, w, h, W, H) {
+  if (w === W && h === H) return a;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const img = new ImageData(w, h);
+  for (let i = 0; i < a.length; i++) { const v = a[i] * 255; img.data[4 * i] = img.data[4 * i + 1] = img.data[4 * i + 2] = v; img.data[4 * i + 3] = 255; }
+  c.getContext("2d").putImageData(img, 0, 0);
+  const C = document.createElement("canvas"); C.width = W; C.height = H;
+  const cx = C.getContext("2d"); cx.imageSmoothingQuality = "high"; cx.drawImage(c, 0, 0, W, H);
+  const d = cx.getImageData(0, 0, W, H).data, out = new Float32Array(W * H);
+  const k = Math.min(3, W / w);
+  for (let i = 0; i < out.length; i++) out[i] = Math.min(1, Math.max(0, (d[4 * i] / 255 - 0.5) * k + 0.5));
+  return out;
+}
+// ---- recadrage -------------------------------------------------------------
+const view = $("view");
+let fullScale = 1;                 // pixels de l'aperçu / pixels de l'image tournée
+
+function ratioValue() {
+  const v = $("ratio").value;
+  if (v === "free") return null;
+  if (v === "orig") return fullPreview.width / fullPreview.height;
+  return parseFloat(v);
+}
+// Plus grand cadre au format voulu, centré sur (cx, cy), contenu dans l'image
+function fitRect(cx, cy, w, h) {
+  const W = fullPreview.width, H = fullPreview.height, R = ratioValue();
+  if (R) { if (w / h > R) w = h * R; else h = w / R; }
+  if (w > W) { if (R) h *= W / w; w = W; }
+  if (h > H) { if (R) w *= H / h; h = H; }
+  const x = Math.min(Math.max(0, cx - w / 2), W - w), y = Math.min(Math.max(0, cy - h / 2), H - h);
+  return { x, y, w, h };
+}
+function normDraft() {
+  const W = fullPreview.width, H = fullPreview.height;
+  return { x: draft.x / W, y: draft.y / H, w: draft.w / W, h: draft.h / H };
+}
+
+function enterCrop(start) {
+  if (!srcImage) return;
+  const { canvas, scale } = drawRotated(PREVIEW_MAX, null);
+  fullScale = scale;
+  fullPreview = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  view.width = canvas.width; view.height = canvas.height;
+  const W = canvas.width, H = canvas.height;
+  draft = start ? { x: start.x * W, y: start.y * H, w: start.w * W, h: start.h * H } : fitRect(W / 2, H / 2, W, H);
+  cropMode = true;
+  view.style.cursor = "crosshair";
+  $("cropBtn").classList.add("hide"); $("cropOk").classList.remove("hide"); $("cropCancel").classList.remove("hide");
+  cmp.classList.add("hide");
+  $("status").textContent = "Dessine le cadre sur l'image : glisse pour le créer, tire un coin pour le redimensionner, glisse l'intérieur pour le déplacer.";
+  updateCropInfo(); schedule();
+}
+function exitCrop() {
+  cropMode = false; drag = null; view.style.cursor = "";
+  $("cropBtn").classList.remove("hide"); $("cropOk").classList.add("hide"); $("cropCancel").classList.add("hide");
+  if (srcImage) cmp.classList.remove("hide");
+  updateCropInfo();
+}
+
+$("cropBtn").onclick = () => enterCrop(crop);
+$("cropCancel").onclick = () => { exitCrop(); buildPreview(); };
+$("cropOk").onclick = () => {
+  const n = normDraft();
+  crop = (n.w > 0.999 && n.h > 0.999) ? null : n;
+  exitCrop(); buildPreview();
+  if (srcImage) $("status").textContent = "Recadrage appliqué.";
+};
+$("cropClear").onclick = () => { crop = null; if (cropMode) exitCrop(); buildPreview(); };
+$("ratio").addEventListener("change", () => {
+  if (!cropMode) { if (srcImage) enterCrop(crop); else return; }
+  draft = fitRect(draft.x + draft.w / 2, draft.y + draft.h / 2, draft.w, draft.h);
+  if (draft.w < 10 || draft.h < 10) draft = fitRect(fullPreview.width / 2, fullPreview.height / 2, fullPreview.width, fullPreview.height);
+  updateCropInfo(); schedule();
+});
+
+function updateCropInfo() {
+  let t = "";
+  if (cropMode && draft) {
+    t = `Cadre : ${Math.round(draft.w / fullScale)} × ${Math.round(draft.h / fullScale)} px`;
+  } else if (crop && srcImage) {
+    const swap = rotation % 180 !== 0;
+    const W = swap ? srcImage.naturalHeight : srcImage.naturalWidth, H = swap ? srcImage.naturalWidth : srcImage.naturalHeight;
+    t = `Recadré : ${Math.round(crop.w * W)} × ${Math.round(crop.h * H)} px`;
+  }
+  $("cropInfo").textContent = t;
+}
+
+function drawCropOverlay(ctx) {
+  const W = view.width, H = view.height, d = draft;
+  const k = W / view.getBoundingClientRect().width || 1;   // 1 px écran en px canvas
+  ctx.fillStyle = "rgba(0,0,0,.6)";
+  ctx.fillRect(0, 0, W, d.y);
+  ctx.fillRect(0, d.y + d.h, W, H - d.y - d.h);
+  ctx.fillRect(0, d.y, d.x, d.h);
+  ctx.fillRect(d.x + d.w, d.y, W - d.x - d.w, d.h);
+  ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = k;
+  ctx.beginPath();
+  for (const f of [1 / 3, 2 / 3]) {
+    ctx.moveTo(d.x + d.w * f, d.y); ctx.lineTo(d.x + d.w * f, d.y + d.h);
+    ctx.moveTo(d.x, d.y + d.h * f); ctx.lineTo(d.x + d.w, d.y + d.h * f);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * k;
+  ctx.strokeRect(d.x, d.y, d.w, d.h);
+  ctx.fillStyle = "#fff";
+  const s = 10 * k;
+  for (const [x, y] of corners(d)) ctx.fillRect(x - s / 2, y - s / 2, s, s);
+}
+const corners = d => [[d.x, d.y], [d.x + d.w, d.y], [d.x, d.y + d.h], [d.x + d.w, d.y + d.h]];
+
+function canvasPoint(e) {
+  const r = view.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * view.width / r.width, y: (e.clientY - r.top) * view.height / r.height };
+}
+// Cadre allant de l'ancre (ax, ay) au point (px, py), au bon format et dans l'image
+function rectFrom(ax, ay, px, py) {
+  const W = view.width, H = view.height, R = ratioValue();
+  px = Math.min(Math.max(px, 0), W); py = Math.min(Math.max(py, 0), H);
+  let w = px - ax, h = py - ay;
+  const sw = w < 0 ? -1 : 1, sh = h < 0 ? -1 : 1;
+  w = Math.abs(w); h = Math.abs(h);
+  if (R) { if (w > h * R) h = w / R; else w = h * R; }
+  const maxW = sw > 0 ? W - ax : ax, maxH = sh > 0 ? H - ay : ay;
+  if (w > maxW) { if (R) h *= maxW / w; w = maxW; }
+  if (h > maxH) { if (R) w *= maxH / h; h = maxH; }
+  return { x: sw > 0 ? ax : ax - w, y: sh > 0 ? ay : ay - h, w, h };
+}
+
+view.addEventListener("pointerdown", e => {
+  if (!cropMode) return;
+  e.preventDefault();
+  view.setPointerCapture(e.pointerId);
+  const p = canvasPoint(e), d = draft;
+  const tol = 16 * view.width / view.getBoundingClientRect().width;
+  const cs = corners(d);
+  const i = cs.findIndex(([x, y]) => Math.abs(p.x - x) < tol && Math.abs(p.y - y) < tol);
+  if (i >= 0) { const [ax, ay] = cs[3 - i]; drag = { type: "resize", ax, ay }; }
+  else if (p.x > d.x && p.x < d.x + d.w && p.y > d.y && p.y < d.y + d.h) drag = { type: "move", dx: p.x - d.x, dy: p.y - d.y };
+  else drag = { type: "resize", ax: p.x, ay: p.y };
+  drag.prev = { ...d };
+});
+view.addEventListener("pointermove", e => {
+  if (!cropMode || !drag) return;
+  const p = canvasPoint(e);
+  if (drag.type === "move") {
+    draft.x = Math.min(Math.max(0, p.x - drag.dx), view.width - draft.w);
+    draft.y = Math.min(Math.max(0, p.y - drag.dy), view.height - draft.h);
+  } else draft = rectFrom(drag.ax, drag.ay, p.x, p.y);
+  updateCropInfo(); schedule();
+});
+const endDrag = () => {
+  if (!drag) return;
+  if (draft.w < 8 || draft.h < 8) draft = drag.prev || fitRect(view.width / 2, view.height / 2, view.width, view.height);
+  drag = null; updateCropInfo(); schedule();
+};
+view.addEventListener("pointerup", endDrag);
+view.addEventListener("pointercancel", endDrag);
+view.style.touchAction = "none";
+
+// ---- fusion d'images (calque) ------------------------------------------------
+const win = $("mergeWin"), bView = $("bView");
+const lv = id => parseFloat($(id).value);
+const setSlider = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event("input")); };
+
+function layerActive() {
+  if (!bImg) return false;
+  if (cut.mode === "full") return true;
+  if (cut.mode === "rect") return !!cut.rect;
+  return !!(cut.pts && cut.pts.length > 2);
+}
+// Boîte englobante de la zone utilisée, en fractions de l'image ajoutée
+function cutBox() {
+  if (cut.mode === "rect" && cut.rect) return cut.rect;
+  if (cut.mode === "lasso" && cut.pts) {
+    const xs = cut.pts.map(q => q[0]), ys = cut.pts.map(q => q[1]);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+  return { x: 0, y: 0, w: 1, h: 1 };
+}
+// Taille réelle (px) de la photo principale après rotation et recadrage
+function aDims() {
+  const swap = rotation % 180 !== 0;
+  const W = swap ? srcImage.naturalHeight : srcImage.naturalWidth, H = swap ? srcImage.naturalWidth : srcImage.naturalHeight;
+  return crop ? { W: W * crop.w, H: H * crop.h } : { W, H };
+}
+function layerKey(p) {
+  return [bVersion, JSON.stringify(cut), lv("lfeather"), $("lfx").checked, $("lfx").checked ? JSON.stringify(p) : ""].join("|");
+}
+
+// Fabrique le morceau à coller : image ajoutée (avec l'effet si demandé),
+// découpée selon la zone choisie, bords adoucis.
+function buildLayer(maxSide, p) {
+  const w0 = bImg.naturalWidth, h0 = bImg.naturalHeight;
+  const s = Math.min(1, maxSide / Math.max(w0, h0));
+  const W = Math.max(1, Math.round(w0 * s)), H = Math.max(1, Math.round(h0 * s));
+  const full = document.createElement("canvas");
+  full.width = W; full.height = H;
+  const fctx = full.getContext("2d");
+  fctx.imageSmoothingQuality = "high";
+  fctx.drawImage(bImg, 0, 0, W, H);
+  if ($("lfx").checked) fctx.putImageData(applyEffect(fctx.getImageData(0, 0, W, H), W, H, p, p.blur * s, false), 0, 0);
+
+  const b = cutBox();
+  const bx = Math.floor(b.x * W), by = Math.floor(b.y * H);
+  const bw = Math.max(1, Math.ceil((b.x + b.w) * W) - bx), bh = Math.max(1, Math.ceil((b.y + b.h) * H) - by);
+  const piece = document.createElement("canvas");
+  piece.width = bw; piece.height = bh;
+  const pctx = piece.getContext("2d");
+  pctx.drawImage(full, -bx, -by);
+
+  const f = lv("lfeather") / 100 * Math.min(bw, bh);   // largeur du fondu en px
+  if (cut.mode === "lasso" || f > 0.5) {
+    const m = document.createElement("canvas");
+    m.width = bw; m.height = bh;
+    const mctx = m.getContext("2d");
+    if (f > 0.5) mctx.filter = `blur(${f / 2}px)`;
+    mctx.fillStyle = "#fff";
+    mctx.beginPath();
+    if (cut.mode === "lasso") cut.pts.forEach(([x, y], i) => mctx[i ? "lineTo" : "moveTo"](x * W - bx, y * H - by));
+    else mctx.rect(Math.min(f, bw / 2 - 1), Math.min(f, bh / 2 - 1), Math.max(2, bw - 2 * f), Math.max(2, bh - 2 * f));
+    mctx.closePath(); mctx.fill();
+    pctx.globalCompositeOperation = "destination-in";
+    pctx.drawImage(m, 0, 0);
+  }
+  return piece;
+}
+
+// Pose le calque sur l'image (W × H) avec le mode de fusion et l'opacité choisis
+function composeLayer(ctx, W, H, piece, outline) {
+  const lw = lv("lscale") / 100 * W, lh = lw * piece.height / piece.width;
+  ctx.save();
+  ctx.translate(lv("lx") / 100 * W, lv("ly") / 100 * H);
+  ctx.rotate(lv("lrot") * Math.PI / 180);
+  ctx.globalAlpha = lv("lop");
+  ctx.globalCompositeOperation = $("lblend").value;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(piece, -lw / 2, -lh / 2, lw, lh);
+  if (outline) {
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    const k = W / view.getBoundingClientRect().width || 1;
+    ctx.setLineDash([6 * k, 4 * k]); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = "rgba(255,255,255,.8)";
+    ctx.strokeRect(-lw / 2, -lh / 2, lw, lh);
+  }
+  ctx.restore();
+}
+
+// -- ouverture / fermeture / déplacement de la fenêtre
+$("mergeOpen").onclick = () => { win.classList.remove("hide"); mergeVisible = true; schedule(); };
+$("mergeClose").onclick = () => { win.classList.add("hide"); mergeVisible = false; schedule(); };
+{
+  let off = null;
+  $("mergeBar").addEventListener("pointerdown", e => {
+    if (e.target.tagName === "BUTTON") return;
+    const r = win.getBoundingClientRect();
+    off = { x: e.clientX - r.left, y: e.clientY - r.top };
+    $("mergeBar").setPointerCapture(e.pointerId);
+  });
+  $("mergeBar").addEventListener("pointermove", e => {
+    if (!off) return;
+    win.style.left = Math.max(0, Math.min(innerWidth - 80, e.clientX - off.x)) + "px";
+    win.style.top = Math.max(0, Math.min(innerHeight - 40, e.clientY - off.y)) + "px";
+    win.style.right = "auto";
+  });
+  $("mergeBar").addEventListener("pointerup", () => { off = null; });
+}
+
+// -- choix de l'image ajoutée
+$("fileB").addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => setLayerImage(img, f.name);
+  img.src = URL.createObjectURL(f);
+  e.target.value = "";
+});
+$("useSelf").onclick = () => {
+  if (!srcImage) { $("bName").textContent = "Ouvre d'abord une photo principale."; return; }
+  setLayerImage(srcImage, "photo principale");
+  if (cut.mode === "full") { $("cutMode").value = "rect"; $("cutMode").dispatchEvent(new Event("change")); }
+};
+function setLayerImage(img, name) {
+  bImg = img; bVersion++;
+  cut.rect = null; cut.pts = null;
+  $("bName").textContent = `${name} — ${img.naturalWidth}×${img.naturalHeight}`;
+  const s = Math.min(1, 700 / Math.max(img.naturalWidth, img.naturalHeight));
+  bView.width = Math.round(img.naturalWidth * s); bView.height = Math.round(img.naturalHeight * s);
+  bView.classList.remove("hide");
+  if (cut.mode === "full" && srcImage) coverLayer();
+  layerChanged();
+}
+
+$("cutMode").addEventListener("change", () => {
+  cut.mode = $("cutMode").value;
+  setSlider("lop", cut.mode === "full" ? 0.5 : 1);   // superposition : mix 50 %, découpe : opaque
+  if (cut.mode === "full" && bImg && srcImage) coverLayer();
+  layerChanged();
+});
+for (const id of ["lblend", "lfx"]) $(id).addEventListener("change", () => schedule());
+
+function coverLayer() {
+  const b = cutBox(), a = aDims();
+  const pw = b.w * bImg.naturalWidth, ph = b.h * bImg.naturalHeight;
+  setSlider("lscale", Math.max(1, (a.H / a.W) * (pw / ph)) * 100);
+  setSlider("lx", 50); setSlider("ly", 50); setSlider("lrot", 0);
+}
+$("lcover").onclick = () => { if (bImg && srcImage) coverLayer(); };
+$("lcenter").onclick = () => { setSlider("lx", 50); setSlider("ly", 50); };
+$("layerRemove").onclick = () => {
+  bImg = null; bVersion++; cut.rect = null; cut.pts = null;
+  bView.classList.add("hide"); $("bName").textContent = "";
+  layerChanged();
+};
+
+function layerChanged() {
+  drawB();
+  const hints = {
+    full: "Toute l'image est superposée. Règle le mix avec l'opacité.",
+    rect: "Glisse sur l'image ci-dessus pour tracer le rectangle à découper.",
+    lasso: "Dessine le contour à découper sur l'image ci-dessus, sans relâcher.",
+  };
+  $("cutHint").textContent = bImg ? hints[cut.mode] : "Ouvre d'abord l'image à ajouter.";
+  $("layerInfo").textContent = layerActive()
+    ? `Calque actif : ${cut.mode === "full" ? "superposition" : "découpe"}, opacité ${Math.round(lv("lop") * 100)} %`
+    : "";
+  schedule();
+}
+$("lop").addEventListener("input", () => { if (layerActive()) layerChanged(); });
+
+// -- dessin de la zone à découper sur l'aperçu de l'image ajoutée
+function drawB(live) {
+  if (!bImg) return;
+  const ctx = bView.getContext("2d"), W = bView.width, H = bView.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(bImg, 0, 0, W, H);
+  const k = W / (bView.getBoundingClientRect().width || W);
+  ctx.lineWidth = 2 * k; ctx.strokeStyle = "#fff";
+  const path = () => {
+    ctx.beginPath();
+    if (cut.mode === "rect" && cut.rect) ctx.rect(cut.rect.x * W, cut.rect.y * H, cut.rect.w * W, cut.rect.h * H);
+    else if (cut.mode === "lasso" && cut.pts) { cut.pts.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](x * W, y * H)); if (!live) ctx.closePath(); }
+  };
+  const has = (cut.mode === "rect" && cut.rect) || (cut.mode === "lasso" && cut.pts && cut.pts.length > 1);
+  if (!has) return;
+  if (!live) {           // assombrit ce qui ne sera pas gardé
+    path(); ctx.rect(0, 0, W, H);
+    ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fill("evenodd");
+  }
+  path(); ctx.stroke();
+}
+
+{
+  let bDrag = null;
+  const bPoint = e => {
+    const r = bView.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  };
+  bView.addEventListener("pointerdown", e => {
+    if (!bImg || cut.mode === "full") return;
+    e.preventDefault(); bView.setPointerCapture(e.pointerId);
+    const q = bPoint(e);
+    if (cut.mode === "rect") { bDrag = { a: q }; cut.rect = { x: q[0], y: q[1], w: 0, h: 0 }; }
+    else { bDrag = {}; cut.pts = [q]; }
+    drawB(true);
+  });
+  bView.addEventListener("pointermove", e => {
+    if (!bDrag) return;
+    const q = bPoint(e);
+    if (cut.mode === "rect") {
+      const [ax, ay] = bDrag.a;
+      cut.rect = { x: Math.min(ax, q[0]), y: Math.min(ay, q[1]), w: Math.abs(q[0] - ax), h: Math.abs(q[1] - ay) };
+    } else {
+      const last = cut.pts[cut.pts.length - 1];
+      if (Math.hypot((q[0] - last[0]) * bView.width, (q[1] - last[1]) * bView.height) > 2) cut.pts.push(q);
+    }
+    drawB(true);
+  });
+  const end = () => {
+    if (!bDrag) return;
+    bDrag = null;
+    if (cut.mode === "rect" && cut.rect && (cut.rect.w < 0.005 || cut.rect.h < 0.005)) cut.rect = null;
+    if (cut.mode === "lasso" && cut.pts && cut.pts.length < 3) cut.pts = null;
+    if (layerActive() && srcImage) {
+      // le morceau garde sa taille réelle en pixels, posé au centre
+      const b = cutBox();
+      setSlider("lscale", Math.min(400, Math.max(2, b.w * bImg.naturalWidth / aDims().W * 100)));
+      setSlider("lx", 50); setSlider("ly", 50);
+    }
+    layerChanged();
+  };
+  bView.addEventListener("pointerup", end);
+  bView.addEventListener("pointercancel", end);
+}
+
+// -- déplacer le calque sur l'image principale, molette = taille
+{
+  let lDrag = null;
+  view.addEventListener("pointerdown", e => {
+    if (cropMode || !mergeVisible || !layerActive()) return;
+    e.preventDefault(); view.setPointerCapture(e.pointerId);
+    lDrag = { p: canvasPoint(e), x: lv("lx"), y: lv("ly") };
+  });
+  view.addEventListener("pointermove", e => {
+    if (!lDrag) return;
+    const p = canvasPoint(e);
+    setSlider("lx", lDrag.x + (p.x - lDrag.p.x) / view.width * 100);
+    setSlider("ly", lDrag.y + (p.y - lDrag.p.y) / view.height * 100);
+  });
+  const stop = () => { lDrag = null; };
+  view.addEventListener("pointerup", stop);
+  view.addEventListener("pointercancel", stop);
+  view.addEventListener("wheel", e => {
+    if (cropMode || !mergeVisible || !layerActive()) return;
+    e.preventDefault();
+    setSlider("lscale", Math.min(400, Math.max(2, lv("lscale") * (e.deltaY < 0 ? 1.05 : 1 / 1.05))));
+  }, { passive: false });
+}
+layerChanged();
+
+updateCmd();
+</script>
+</body>
+</html>
