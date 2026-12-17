@@ -22,10 +22,12 @@ Ouvre `overlap_interactif.html` dans Firefox ou Chrome, puis charge une photo.
 - **Luminosité, contraste et saturation**.
 - **Contours** : trait (noir par défaut) aux zones de contraste — seuil, lissage,
   épaisseur, douceur, opacité, couleur.
-- **Rotation et recadrage** (formats libres ou fixes).
-- **Fusion d'images** : superposer une deuxième image ou en découper un morceau
-  (rectangle ou lasso) et le coller, avec mode de fusion, opacité, bords adoucis,
-  position, taille et rotation.
+- **Rotation et recadrage** (formats libres ou fixes) : le recadrage découpe le
+  résultat complet, effets et fusion compris.
+- **Fusion d'images multi-calques** : empiler autant d'images que voulu, entières ou
+  découpées (rectangle ou lasso). Chaque calque a son mode de fusion, son opacité,
+  ses bords adoucis, sa position, sa taille et sa rotation ; on peut le masquer, le
+  dupliquer, le supprimer et changer son ordre.
 - Chaque valeur peut être tapée à la main en cliquant sur le chiffre.
 - **Enregistrer** exporte le résultat en pleine résolution (JPEG).
 

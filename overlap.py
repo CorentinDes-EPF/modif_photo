@@ -63,10 +63,6 @@ def process(img: Image.Image, args) -> Image.Image:
     img = ImageOps.exif_transpose(img).convert("RGB")
     if args.rotate:
         img = img.rotate(-args.rotate, expand=True)  # PIL tourne dans le sens antihoraire
-    if args.crop:
-        x, y, w, h = args.crop
-        W, H = img.size
-        img = img.crop((round(x * W), round(y * H), round((x + w) * W), round((y + h) * H)))
     rgb = np.asarray(img, dtype=np.float32)
     lum = luminance(rgb)
 
@@ -95,7 +91,12 @@ def process(img: Image.Image, args) -> Image.Image:
         out = np.clip(np.rint(g + (f - g) * (1 + args.saturation / 100)), 0, 255).astype(np.uint8)
     if args.brightness or args.contrast:
         out = brightness_contrast_lut(args.brightness, args.contrast)[out]
-    return Image.fromarray(out)
+    img = Image.fromarray(out)
+    if args.crop:  # en dernier : on découpe le résultat complet, comme l'éditeur
+        x, y, w, h = args.crop
+        W, H = img.size
+        img = img.crop((round(x * W), round(y * H), round((x + w) * W), round((y + h) * H)))
+    return img
 
 
 def brightness_contrast_lut(brightness: float, contrast: float) -> np.ndarray:
