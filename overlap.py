@@ -85,6 +85,8 @@ def process(img: Image.Image, args) -> Image.Image:
         a = edge_mask(src, args)[..., None] * args.edge_opacity
         out = out * (1.0 - a) + np.asarray(args.edge_color, dtype=np.float32) * a
     out = np.clip(out, 0, 255).astype(np.uint8)
+    if args.keep_color or args.keep_hue is not None:
+        out = keep_color(out, args)
     if args.saturation:  # écart au gris de même luminosité × (1 + S/100)
         f = out.astype(np.float64)  # double précision, comme le navigateur
         g = luminance(f)[..., None]
@@ -97,6 +99,34 @@ def process(img: Image.Image, args) -> Image.Image:
         W, H = img.size
         img = img.crop((round(x * W), round(y * H), round((x + w) * W), round((y + h) * H)))
     return img
+
+
+KEEP_HUES = {"red": 0, "green": 110, "blue": 210}  # teintes naturelles (feuillage, ciel)
+
+
+def keep_color(out: np.ndarray, args) -> np.ndarray:
+    """« Color splash » : les pixels proches de la teinte choisie gardent leur
+    couleur, les autres perdent `keep_amount` % de leur saturation. Même calcul
+    que l'éditeur interactif."""
+    f = out.astype(np.float64)
+    r, g, b = f[..., 0], f[..., 1], f[..., 2]
+    mx, mn = f.max(axis=-1), f.min(axis=-1)
+    c = mx - mn
+    cs = np.where(c == 0, 1, c)
+    h = np.where(mx == r, 60 * np.mod((g - b) / cs + 6, 6),
+         np.where(mx == g, 60 * ((b - r) / cs + 2), 60 * ((r - g) / cs + 4)))
+    center = args.keep_hue if args.keep_hue is not None else KEEP_HUES[args.keep_color]
+    dd = np.abs(h - center) % 360
+    dd = np.where(dd > 180, 360 - dd, dd)
+    tol, soft = args.keep_tolerance, args.keep_softness
+    if soft > 0:
+        w = np.clip(1 - (dd - tol) / soft, 0, 1)
+    else:
+        w = (dd <= tol).astype(np.float64)
+    w = np.where(c == 0, 0, w)
+    k = (1 - args.keep_amount / 100 * (1 - w))[..., None]
+    gray = luminance(f)[..., None]
+    return np.clip(np.rint(gray + (f - gray) * k), 0, 255).astype(np.uint8)
 
 
 def brightness_contrast_lut(brightness: float, contrast: float) -> np.ndarray:
@@ -197,6 +227,13 @@ def main():
     ap.add_argument("--brightness", type=float, default=0, help="luminosité -100..100 (0 = inchangée)")
     ap.add_argument("--contrast", type=float, default=0, help="contraste -100..100 (0 = inchangé)")
     ap.add_argument("--saturation", type=float, default=0, help="saturation -100..100 (-100 = noir et blanc, 0 = inchangée)")
+    ap.add_argument("--keep-color", choices=["red", "green", "blue"],
+                    help="garde les zones de cette couleur, le reste passe en noir et blanc "
+                         "(rouge 0°, vert 110°, bleu 210°)")
+    ap.add_argument("--keep-hue", type=float, help="teinte gardée en degrés 0..360 (remplace --keep-color)")
+    ap.add_argument("--keep-amount", type=float, default=100, help="désaturation du reste en %% (0..100)")
+    ap.add_argument("--keep-tolerance", type=float, default=30, help="tolérance de teinte en degrés")
+    ap.add_argument("--keep-softness", type=float, default=20, help="transition de teinte en degrés")
     ap.add_argument("--edges", action="store_true", help="trace un trait aux zones de contraste")
     ap.add_argument("--edge-threshold", type=float, default=12, help="seuil de contraste (bas = plus de traits)")
     ap.add_argument("--edge-smooth", type=float, default=1.5, help="lissage avant détection (ignore les petits détails)")

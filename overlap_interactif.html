@@ -105,6 +105,21 @@
   <label class="row"><span>Saturation (−100 = noir et blanc)</span><output></output><input id="bSat" type="range" min="-100" max="100" step="1" value="0"></label>
   <div class="btns"><button id="bcReset">Remettre à 0</button></div>
 
+  <h2>Garder une couleur</h2>
+  <p style="color:var(--dim);font-size:12px;margin:0 0 6px">Les zones de la couleur choisie gardent leur couleur, le reste passe progressivement en noir et blanc.</p>
+  <select id="sKeep">
+    <option value="none">Désactivé</option>
+    <option value="0">Garder le rouge</option>
+    <option value="110">Garder le vert</option>
+    <option value="210">Garder le bleu</option>
+  </select>
+  <label class="row"><span>Teinte gardée (°) — ajustable</span><output></output><input id="sHue" type="range" min="0" max="359" step="1" value="0"></label>
+  <div style="height:8px;border-radius:4px;margin:-2px 0 6px;background:linear-gradient(to right,#f00 0%,#ff0 16.7%,#0f0 33.3%,#0ff 50%,#00f 66.7%,#f0f 83.3%,#f00 100%)"></div>
+  <label class="row"><span>Désaturation du reste (%)</span><output></output><input id="sAmount" type="range" min="0" max="100" step="1" value="100"></label>
+  <label class="row"><span>Tolérance de teinte (°)</span><output></output><input id="sTol" type="range" min="5" max="90" step="1" value="30"></label>
+  <label class="row"><span>Transition (°)</span><output></output><input id="sSoft" type="range" min="0" max="60" step="1" value="20"></label>
+  <div class="btns"><button id="sView">Voir la zone gardée</button></div>
+
   <h2>Contours noirs</h2>
   <label class="check"><input type="checkbox" id="eOn"> Tracer un trait aux zones de contraste</label>
   <label class="row"><span>Seuil de contraste (bas = plus de traits)</span><output></output><input id="eThr" type="range" min="1" max="80" step="0.5" value="12"></label>
@@ -234,7 +249,7 @@ const $ = id => document.getElementById(id);
 const PREVIEW_MAX = 1400;          // côté max de l'aperçu (rapidité)
 const DEFAULTS = {};
 const ids = ["min","max","feather","blur","strength","gR","gG","gB","oR","oG","oB","cycles","phase","cR","cG","cB",
-             "eThr","eSmooth","eThick","eSoft","eOp","bBright","bContrast","bSat"];
+             "eThr","eSmooth","eThick","eSoft","eOp","bBright","bContrast","bSat","sHue","sAmount","sTol","sSoft"];
 const mergeIds = ["lop","lfeather","lx","ly","lscale","lrot"];   // curseurs de la fenêtre de fusion
 
 let srcImage = null, fileName = "photo", fileExt = ".JPG";
@@ -322,7 +337,8 @@ function rotate(dir) {
 $("reset").onclick = () => {
   for (const id of ids) { $(id).value = DEFAULTS[id]; $(id).dispatchEvent(new Event("input")); }
   $("mode").value = "wrap"; $("mode").dispatchEvent(new Event("change"));
-  $("eOn").checked = false; $("eColor").value = "#000000"; $("eSrc").value = "orig"; schedule();
+  $("eOn").checked = false; $("eColor").value = "#000000"; $("eSrc").value = "orig";
+  $("sKeep").value = "none"; schedule();
 };
 for (const id of ["eOn", "eSrc"]) $(id).addEventListener("change", () => schedule());
 $("eColor").addEventListener("input", () => schedule());
@@ -628,9 +644,18 @@ function bcTable() {
 // Saturation d'abord (écart au gris de même luminosité × (1 + S/100)),
 // puis luminosité et contraste par la table.
 function applyBCToCanvas(ctx, W, H) {
-  const lut = bcTable(), k = 1 + parseFloat($("bSat").value) / 100;
-  if (!lut && k === 1) return;
+  const lut = bcTable(), k = 1 + parseFloat($("bSat").value) / 100, sp = splashParams();
+  if (!lut && k === 1 && !sp) return;
   const img = ctx.getImageData(0, 0, W, H), d = img.data;
+  if (sp) {
+    for (let j = 0; j < d.length; j += 4) {
+      const w = keepWeight(d[j], d[j + 1], d[j + 2], sp);
+      if (splashView) { d[j] = d[j + 1] = d[j + 2] = w * 255; continue; }
+      const g = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2], f = 1 - sp.amount * (1 - w);
+      d[j] = g + (d[j] - g) * f; d[j + 1] = g + (d[j + 1] - g) * f; d[j + 2] = g + (d[j + 2] - g) * f;
+    }
+    if (splashView) { ctx.putImageData(img, 0, 0); return; }
+  }
   if (k !== 1) for (let j = 0; j < d.length; j += 4) {
     const g = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
     d[j] = g + (d[j] - g) * k; d[j + 1] = g + (d[j + 1] - g) * k; d[j + 2] = g + (d[j + 2] - g) * k;
@@ -638,6 +663,32 @@ function applyBCToCanvas(ctx, W, H) {
   if (lut) for (let j = 0; j < d.length; j += 4) { d[j] = lut[d[j]]; d[j + 1] = lut[d[j + 1]]; d[j + 2] = lut[d[j + 2]]; }
   ctx.putImageData(img, 0, 0);
 }
+// ---- garder une couleur (« color splash ») ------------------------------------
+function splashParams() {
+  const v = $("sKeep").value;
+  if (v === "none") return null;
+  return { center: +$("sHue").value, amount: +$("sAmount").value / 100, tol: +$("sTol").value, soft: +$("sSoft").value };
+}
+// 1 = pixel de la couleur gardée, 0 = autre teinte, transition linéaire entre les deux
+function keepWeight(r, g, b, sp) {
+  const mx = Math.max(r, g, b), c = mx - Math.min(r, g, b);
+  if (c === 0) return 0;                      // gris pur : pas de teinte
+  let h = mx === r ? 60 * (((g - b) / c + 6) % 6) : mx === g ? 60 * ((b - r) / c + 2) : 60 * ((r - g) / c + 4);
+  let dd = Math.abs(h - sp.center) % 360;
+  if (dd > 180) dd = 360 - dd;
+  if (dd <= sp.tol) return 1;
+  if (sp.soft <= 0 || dd >= sp.tol + sp.soft) return 0;
+  return 1 - (dd - sp.tol) / sp.soft;
+}
+let splashView = false;
+// Le menu place le curseur de teinte sur la couleur choisie ; le curseur permet d'ajuster.
+$("sKeep").addEventListener("change", () => { if ($("sKeep").value !== "none") setSlider("sHue", $("sKeep").value); schedule(); });
+$("sView").onclick = () => {
+  splashView = !splashView;
+  $("sView").textContent = splashView ? "Voir le résultat" : "Voir la zone gardée";
+  if (splashView && $("sKeep").value === "none") { $("sKeep").value = "0"; setSlider("sHue", 0); }
+  schedule();
+};
 $("bcReset").onclick = () => { setSlider("bBright", 0); setSlider("bContrast", 0); setSlider("bSat", 0); };
 let aCache = { key: null, data: null }, edgeOut = { key: null, data: null };
 
@@ -654,6 +705,9 @@ function updateCmd() {
   if (+bb) c += ` --brightness ${bb}`;
   if (+bc) c += ` --contrast ${bc}`;
   if (+$("bSat").value) c += ` --saturation ${$("bSat").value}`;
+  const sp = splashParams();
+  if (sp) c += ` --keep-hue ${sp.center} --keep-amount ${$("sAmount").value}`
+    + ` --keep-tolerance ${sp.tol} --keep-softness ${sp.soft}`;
   if (e.on) c += ` --edges --edge-threshold ${e.thr} --edge-smooth ${e.smooth} --edge-width ${e.thick} --edge-softness ${e.soft}`
     + ` --edge-opacity ${e.op} --edge-color ${e.color.join(" ")} --edge-source ${e.src}`;
   if (drawnLayers().length) c += "\n# La fusion d'images n'est pas reprise par overlap.py : utilise « Enregistrer ».";
