@@ -134,6 +134,39 @@
   </select>
   <div class="btns" style="margin-top:8px"><button id="eView">Voir les traits seuls</button></div>
 
+  <h2>Symétrie</h2>
+  <select id="gSym">
+    <option value="none">Aucune</option>
+    <option value="lr">Miroir : gauche copiée à droite</option>
+    <option value="rl">Miroir : droite copiée à gauche</option>
+    <option value="tb">Miroir : haut copié en bas</option>
+    <option value="bt">Miroir : bas copié en haut</option>
+    <option value="quad">4 quarts (haut-gauche copié partout)</option>
+    <option value="kaleido">Kaléidoscope</option>
+  </select>
+  <div id="kalCtl" class="hide">
+    <label class="row"><span>Segments</span><output></output><input id="gSeg" type="range" min="2" max="24" step="1" value="6"></label>
+    <label class="row"><span>Rotation (°)</span><output></output><input id="gRot" type="range" min="0" max="360" step="1" value="0"></label>
+  </div>
+
+  <h2>Déformation</h2>
+  <label class="row"><span>Tourbillon (°)</span><output></output><input id="gSwirl" type="range" min="-720" max="720" step="5" value="0"></label>
+  <label class="row"><span>Loupe (+) / pincement (−)</span><output></output><input id="gBulge" type="range" min="-100" max="100" step="1" value="0"></label>
+  <label class="row"><span>Rayon tourbillon et loupe (%)</span><output></output><input id="gRadius" type="range" min="5" max="150" step="1" value="60"></label>
+  <label class="row"><span>Vagues : amplitude (%)</span><output></output><input id="gWaveA" type="range" min="0" max="10" step="0.1" value="0"></label>
+  <label class="row"><span>Vagues : longueur d'onde (%)</span><output></output><input id="gWaveL" type="range" min="2" max="100" step="1" value="20"></label>
+  <select id="gWaveDir">
+    <option value="h">Vagues horizontales (l'image ondule de gauche à droite)</option>
+    <option value="v">Vagues verticales (l'image ondule de haut en bas)</option>
+    <option value="both">Les deux</option>
+  </select>
+
+  <h2>Centre (miroirs, kaléidoscope, tourbillon, loupe)</h2>
+  <label class="row"><span>Horizontal (%)</span><output></output><input id="gCx" type="range" min="0" max="100" step="0.5" value="50"></label>
+  <label class="row"><span>Vertical (%)</span><output></output><input id="gCy" type="range" min="0" max="100" step="0.5" value="50"></label>
+  <p class="small">Symétrie et déformation s'appliquent en dernier, à l'image recadrée. Elles sont masquées pendant le recadrage.</p>
+  <div class="btns"><button id="gReset">Annuler symétrie et déformation</button></div>
+
   <h2>Image</h2>
   <div class="btns">
     <button id="rotL">↺ 90°</button>
@@ -249,7 +282,8 @@ const $ = id => document.getElementById(id);
 const PREVIEW_MAX = 1400;          // côté max de l'aperçu (rapidité)
 const DEFAULTS = {};
 const ids = ["min","max","feather","blur","strength","gR","gG","gB","oR","oG","oB","cycles","phase","cR","cG","cB",
-             "eThr","eSmooth","eThick","eSoft","eOp","bBright","bContrast","bSat","sHue","sAmount","sTol","sSoft"];
+             "eThr","eSmooth","eThick","eSoft","eOp","bBright","bContrast","bSat","sHue","sAmount","sTol","sSoft",
+             "gSeg","gRot","gSwirl","gBulge","gRadius","gWaveA","gWaveL","gCx","gCy"];
 const mergeIds = ["lop","lfeather","lx","ly","lscale","lrot"];   // curseurs de la fenêtre de fusion
 
 let srcImage = null, fileName = "photo", fileExt = ".JPG";
@@ -338,7 +372,8 @@ $("reset").onclick = () => {
   for (const id of ids) { $(id).value = DEFAULTS[id]; $(id).dispatchEvent(new Event("input")); }
   $("mode").value = "wrap"; $("mode").dispatchEvent(new Event("change"));
   $("eOn").checked = false; $("eColor").value = "#000000"; $("eSrc").value = "orig";
-  $("sKeep").value = "none"; schedule();
+  $("sKeep").value = "none"; $("gSym").value = "none"; $("gWaveDir").value = "h";
+  $("kalCtl").classList.add("hide"); schedule();
 };
 for (const id of ["eOn", "eSrc"]) $(id).addEventListener("change", () => schedule());
 $("eColor").addEventListener("input", () => schedule());
@@ -628,6 +663,7 @@ function renderResult(ctx) {
     composeLayer(ctx, view.width, view.height, L, L.cache.canvas);
   }
   applyBCToCanvas(ctx, view.width, view.height);
+  if (!cropMode) applyGeoToCanvas(ctx, view.width, view.height);
   if (mergeVisible && !cropMode && movable()) outlineLayer(ctx, view.width, view.height, sel);
 }
 
@@ -663,6 +699,89 @@ function applyBCToCanvas(ctx, W, H) {
   if (lut) for (let j = 0; j < d.length; j += 4) { d[j] = lut[d[j]]; d[j + 1] = lut[d[j + 1]]; d[j + 2] = lut[d[j + 2]]; }
   ctx.putImageData(img, 0, 0);
 }
+// ---- symétrie et déformation (en dernier, sur l'image affichée) --------------
+function geoParams() {
+  const v = id => parseFloat($(id).value);
+  const g = {
+    sym: $("gSym").value, seg: v("gSeg"), rot: v("gRot"), swirl: v("gSwirl"), bulge: v("gBulge"), radius: v("gRadius"),
+    waveA: v("gWaveA"), waveL: v("gWaveL"), waveDir: $("gWaveDir").value, cx: v("gCx") / 100, cy: v("gCy") / 100,
+  };
+  return (g.sym === "none" && !g.swirl && !g.bulge && !g.waveA) ? null : g;
+}
+// Pour chaque pixel du résultat, on calcule où aller chercher sa couleur
+// (symétrie, puis loupe, tourbillon et vagues), avec interpolation bilinéaire.
+// Toutes les longueurs sont relatives à la taille : aperçu et export identiques.
+function warpImage(src, W, H, g) {
+  const out = new ImageData(W, H), o = out.data, s = src.data;
+  const m = Math.min(W, H), R = g.radius / 100 * m / 2, cx = g.cx * W, cy = g.cy * H;
+  const seg = 2 * Math.PI / g.seg, rot = g.rot * Math.PI / 180, swirl = g.swirl * Math.PI / 180;
+  const e = Math.pow(2, g.bulge / 50), amp = g.waveA / 100 * m, L = g.waveL / 100 * m;
+  const sym = g.sym;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let px = x + 0.5, py = y + 0.5;
+    // miroirs : on replie en accordéon dans la partie copiée (pas de traînées si l'axe est décentré)
+    if (sym === "lr" || sym === "quad") { if (px > cx) px = fold(px, 0, cx); }
+    if (sym === "rl") { if (px < cx) px = fold(px, cx, W); }
+    if (sym === "tb" || sym === "quad") { if (py > cy) py = fold(py, 0, cy); }
+    if (sym === "bt") { if (py < cy) py = fold(py, cy, H); }
+    if (sym === "kaleido") {
+      const X = px - cx, Y = py - cy, r = Math.sqrt(X * X + Y * Y);
+      const th = Math.atan2(Y, X) - rot;
+      let t = th - seg * Math.floor(th / seg);
+      if (t > seg / 2) t = seg - t;
+      px = cx + r * Math.cos(t + rot); py = cy + r * Math.sin(t + rot);
+    }
+    if (g.bulge || g.swirl) {
+      let X = px - cx, Y = py - cy;
+      const r = Math.sqrt(X * X + Y * Y);
+      if (r < R && r > 0) {
+        if (g.bulge) { const k = Math.pow(r / R, e) * R / r; X *= k; Y *= k; }
+        if (g.swirl) {
+          const a = swirl * (1 - r / R) * (1 - r / R), ca = Math.cos(a), sa = Math.sin(a);
+          const X2 = X * ca - Y * sa; Y = X * sa + Y * ca; X = X2;
+        }
+        px = cx + X; py = cy + Y;
+      }
+    }
+    if (amp) {
+      const qx = px, qy = py;
+      if (g.waveDir !== "v") px = qx + amp * Math.sin(2 * Math.PI * qy / L);
+      if (g.waveDir !== "h") py = qy + amp * Math.sin(2 * Math.PI * qx / L);
+    }
+    // hors de l'image : lu en miroir du bord ; puis lecture bilinéaire
+    px = fold(px, 0, W); py = fold(py, 0, H);
+    const sx = Math.min(W - 1, Math.max(0, px - 0.5)), sy = Math.min(H - 1, Math.max(0, py - 0.5));
+    const x0 = Math.floor(sx), y0 = Math.floor(sy), x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
+    const fx = sx - x0, fy = sy - y0;
+    const i00 = 4 * (y0 * W + x0), i10 = 4 * (y0 * W + x1), i01 = 4 * (y1 * W + x0), i11 = 4 * (y1 * W + x1);
+    const j = 4 * (y * W + x);
+    for (let c = 0; c < 3; c++) {
+      const top = s[i00 + c] + (s[i10 + c] - s[i00 + c]) * fx, bot = s[i01 + c] + (s[i11 + c] - s[i01 + c]) * fx;
+      o[j + c] = top + (bot - top) * fy;
+    }
+    o[j + 3] = 255;
+  }
+  return out;
+}
+// Replie v dans [a, b] comme un accordéon (réflexions successives sur a et b)
+function fold(v, a, b) {
+  const w = b - a;
+  if (w <= 0) return a;
+  const t = v - a - 2 * w * Math.floor((v - a) / (2 * w));
+  return a + (t > w ? 2 * w - t : t);
+}
+function applyGeoToCanvas(ctx, W, H) {
+  const g = geoParams();
+  if (!g) return;
+  ctx.putImageData(warpImage(ctx.getImageData(0, 0, W, H), W, H, g), 0, 0);
+}
+$("gSym").addEventListener("change", () => { $("kalCtl").classList.toggle("hide", $("gSym").value !== "kaleido"); schedule(); });
+$("gWaveDir").addEventListener("change", () => schedule());
+$("gReset").onclick = () => {
+  $("gSym").value = "none"; $("kalCtl").classList.add("hide"); $("gWaveDir").value = "h";
+  for (const id of ["gSeg", "gRot", "gSwirl", "gBulge", "gRadius", "gWaveA", "gWaveL", "gCx", "gCy"]) setSlider(id, DEFAULTS[id]);
+};
+
 // ---- garder une couleur (« color splash ») ------------------------------------
 function splashParams() {
   const v = $("sKeep").value;
@@ -705,6 +824,16 @@ function updateCmd() {
   if (+bb) c += ` --brightness ${bb}`;
   if (+bc) c += ` --contrast ${bc}`;
   if (+$("bSat").value) c += ` --saturation ${$("bSat").value}`;
+  const gp = geoParams();
+  if (gp) {
+    if (gp.sym !== "none") c += ` --symmetry ${gp.sym}`;
+    if (gp.sym === "kaleido") c += ` --kaleido-segments ${gp.seg} --kaleido-rotation ${gp.rot}`;
+    if (gp.swirl) c += ` --swirl ${gp.swirl}`;
+    if (gp.bulge) c += ` --bulge ${gp.bulge}`;
+    if (gp.swirl || gp.bulge) c += ` --radius ${gp.radius}`;
+    if (gp.waveA) c += ` --wave-amplitude ${gp.waveA} --wave-length ${gp.waveL} --wave-direction ${gp.waveDir}`;
+    c += ` --center ${gp.cx * 100} ${gp.cy * 100}`;
+  }
   const sp = splashParams();
   if (sp) c += ` --keep-hue ${sp.center} --keep-amount ${$("sAmount").value}`
     + ` --keep-tolerance ${sp.tol} --keep-softness ${sp.soft}`;
@@ -742,6 +871,7 @@ function renderFull() {
   ctx.putImageData(res, 0, 0);
   for (const L of drawnLayers()) composeLayer(ctx, canvas.width, canvas.height, L, buildLayer(L, Infinity, p));
   applyBCToCanvas(ctx, canvas.width, canvas.height);
+  applyGeoToCanvas(ctx, canvas.width, canvas.height);
   return canvas;
 }
 // Découpe la partie `f` (fractions) du masque des contours et l'agrandit à W × H,

@@ -20,6 +20,13 @@ Ouvre `overlap_interactif.html` dans Firefox ou Chrome, puis charge une photo.
   décalages par canal.
 - **Intensité des couleurs** : multiplicateur par canal (×0 supprime, ×2 double).
 - **Luminosité, contraste et saturation**.
+- **Garder une couleur** (« color splash ») : les zones rouges, vertes ou bleues
+  (teinte ajustable) gardent leur couleur, le reste passe progressivement en noir
+  et blanc.
+- **Symétrie** : miroirs gauche/droite et haut/bas, 4 quarts, kaléidoscope
+  (segments et rotation), avec un centre réglable.
+- **Déformation** : tourbillon, loupe ou pincement, vagues horizontales et/ou
+  verticales.
 - **Contours** : trait (noir par défaut) aux zones de contraste — seuil, lissage,
   épaisseur, douceur, opacité, couleur.
 - **Rotation et recadrage** (formats libres ou fixes) : le recadrage découpe le

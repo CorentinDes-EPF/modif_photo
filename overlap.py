@@ -98,7 +98,76 @@ def process(img: Image.Image, args) -> Image.Image:
         x, y, w, h = args.crop
         W, H = img.size
         img = img.crop((round(x * W), round(y * H), round((x + w) * W), round((y + h) * H)))
+    if args.symmetry != "none" or args.swirl or args.bulge or args.wave_amplitude:
+        img = Image.fromarray(geo_warp(np.asarray(img), args))  # en dernier, sur l'image recadrée
     return img
+
+
+def fold(v, a, b):
+    """Replie v dans [a, b] comme un accordéon (même formule que l'éditeur)."""
+    w = b - a
+    if w <= 0:
+        return np.full_like(v, a, dtype=np.float64)
+    t = v - a - 2 * w * np.floor((v - a) / (2 * w))
+    return a + np.where(t > w, 2 * w - t, t)
+
+
+def geo_warp(src: np.ndarray, args) -> np.ndarray:
+    """Symétrie puis loupe, tourbillon et vagues : pour chaque pixel du résultat,
+    on calcule où lire sa couleur (interpolation bilinéaire, bords prolongés).
+    Même calcul que l'éditeur interactif."""
+    H, W = src.shape[:2]
+    m = min(W, H)
+    cx, cy = args.center[0] / 100 * W, args.center[1] / 100 * H
+    px, py = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+    sym = args.symmetry
+    # miroirs : repli en accordéon dans la partie copiée (pas de traînées si l'axe est décentré)
+    if sym in ("lr", "quad"):
+        px = np.where(px > cx, fold(px, 0, cx), px)
+    if sym == "rl":
+        px = np.where(px < cx, fold(px, cx, W), px)
+    if sym in ("tb", "quad"):
+        py = np.where(py > cy, fold(py, 0, cy), py)
+    if sym == "bt":
+        py = np.where(py < cy, fold(py, cy, H), py)
+    if sym == "kaleido":
+        seg, rot = 2 * np.pi / args.kaleido_segments, args.kaleido_rotation * np.pi / 180
+        X, Y = px - cx, py - cy
+        r = np.sqrt(X * X + Y * Y)
+        th = np.arctan2(Y, X) - rot
+        t = th - seg * np.floor(th / seg)
+        t = np.where(t > seg / 2, seg - t, t)
+        px, py = cx + r * np.cos(t + rot), cy + r * np.sin(t + rot)
+    if args.bulge or args.swirl:
+        R = args.radius / 100 * m / 2
+        X, Y = px - cx, py - cy
+        r = np.sqrt(X * X + Y * Y)
+        inside = (r < R) & (r > 0)
+        rs = np.where(inside, r, 1)
+        if args.bulge:
+            k = np.where(inside, np.power(rs / R, 2 ** (args.bulge / 50)) * R / rs, 1)
+            X, Y = X * k, Y * k
+        if args.swirl:
+            a = np.where(inside, args.swirl * np.pi / 180 * (1 - rs / R) * (1 - rs / R), 0)
+            ca, sa = np.cos(a), np.sin(a)
+            X, Y = X * ca - Y * sa, X * sa + Y * ca
+        px, py = np.where(inside, cx + X, px), np.where(inside, cy + Y, py)
+    if args.wave_amplitude:
+        amp, L = args.wave_amplitude / 100 * m, args.wave_length / 100 * m
+        qx, qy = px, py
+        if args.wave_direction != "v":
+            px = qx + amp * np.sin(2 * np.pi * qy / L)
+        if args.wave_direction != "h":
+            py = qy + amp * np.sin(2 * np.pi * qx / L)
+    px, py = fold(px, 0, W), fold(py, 0, H)  # hors de l'image : lu en miroir du bord
+    sx, sy = np.clip(px - 0.5, 0, W - 1), np.clip(py - 0.5, 0, H - 1)
+    x0, y0 = np.floor(sx).astype(int), np.floor(sy).astype(int)
+    x1, y1 = np.minimum(W - 1, x0 + 1), np.minimum(H - 1, y0 + 1)
+    fx, fy = (sx - x0)[..., None], (sy - y0)[..., None]
+    s = src.astype(np.float64)
+    top = s[y0, x0] + (s[y0, x1] - s[y0, x0]) * fx
+    bot = s[y1, x0] + (s[y1, x1] - s[y1, x0]) * fx
+    return np.clip(np.rint(top + (bot - top) * fy), 0, 255).astype(np.uint8)
 
 
 KEEP_HUES = {"red": 0, "green": 110, "blue": 210}  # teintes naturelles (feuillage, ciel)
@@ -244,6 +313,18 @@ def main():
                     help="couleur du trait (défaut : noir)")
     ap.add_argument("--edge-source", choices=["orig", "result"], default="orig",
                     help="détecter sur la photo d'origine ou sur le résultat avec l'effet")
+    ap.add_argument("--symmetry", choices=["none", "lr", "rl", "tb", "bt", "quad", "kaleido"], default="none",
+                    help="miroir (lr = gauche copiée à droite, rl, tb = haut copié en bas, bt), 4 quarts ou kaléidoscope")
+    ap.add_argument("--kaleido-segments", type=int, default=6, help="[kaleido] nombre de segments")
+    ap.add_argument("--kaleido-rotation", type=float, default=0, help="[kaleido] rotation en degrés")
+    ap.add_argument("--swirl", type=float, default=0, help="tourbillon en degrés (0 = aucun)")
+    ap.add_argument("--bulge", type=float, default=0, help="loupe (+) ou pincement (-), -100..100")
+    ap.add_argument("--radius", type=float, default=60, help="rayon du tourbillon et de la loupe en %% du petit côté")
+    ap.add_argument("--wave-amplitude", type=float, default=0, help="amplitude des vagues en %% du petit côté")
+    ap.add_argument("--wave-length", type=float, default=20, help="longueur d'onde des vagues en %% du petit côté")
+    ap.add_argument("--wave-direction", choices=["h", "v", "both"], default="h", help="vagues horizontales, verticales ou les deux")
+    ap.add_argument("--center", type=float, nargs=2, default=[50, 50], metavar=("X", "Y"),
+                    help="centre des miroirs, du kaléidoscope, du tourbillon et de la loupe, en %%")
     ap.add_argument("--quality", type=int, default=95, help="qualité JPEG")
     args = ap.parse_args()
 
